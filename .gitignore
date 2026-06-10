@@ -1,0 +1,10 @@
+.DS_Store
+.env
+__pycache__/
+*.py[cod]
+design-qa.md
+
+viewer/.npm-cache/
+viewer/AGENTS.md
+viewer/dist/
+viewer/node_modules/
