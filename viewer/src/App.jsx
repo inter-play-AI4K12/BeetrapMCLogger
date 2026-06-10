@@ -2,8 +2,6 @@ import {
   ArrowClockwise,
   BugBeetle,
   CalendarBlank,
-  CaretDown,
-  CaretRight,
   CheckCircle,
   Clipboard,
   DownloadSimple,
@@ -42,12 +40,19 @@ function recordText(record) {
     record.source,
     record.game_session_id,
     record.agent_session_id,
-    record.interaction_id,
     record.participant_id,
     JSON.stringify(record.data ?? ""),
   ]
     .join(" ")
     .toLowerCase();
+}
+
+function isEmptyCommandResponse(record) {
+  return (
+    record.event_type === "agent_commands_generated" &&
+    Array.isArray(record.data?.commands) &&
+    record.data.commands.length === 0
+  );
 }
 
 function summaryFor(record) {
@@ -79,11 +84,6 @@ function formatCompact(value) {
   return String(value);
 }
 
-function shortId(value) {
-  if (!value) return "—";
-  return value.length > 17 ? `${value.slice(0, 8)}…${value.slice(-5)}` : value;
-}
-
 async function copyText(value) {
   try {
     await navigator.clipboard.writeText(value);
@@ -112,25 +112,6 @@ function localTime(value) {
   }).format(new Date(value));
 }
 
-function groupRecords(records) {
-  const groups = new Map();
-  records.forEach((record) => {
-    const key =
-      record.interaction_id ||
-      `single:${record.timestamp_ns}:${record.event_type}:${record.source}`;
-    if (!groups.has(key)) {
-      groups.set(key, {
-        key,
-        interactionId: record.interaction_id,
-        records: [],
-        latest: record.timestamp_ns,
-      });
-    }
-    groups.get(key).records.push(record);
-  });
-  return [...groups.values()].sort((a, b) => Number(b.latest) - Number(a.latest));
-}
-
 function SelectControl({ label, value, onChange, options, wide = false }) {
   return (
     <label className={`control ${wide ? "control-wide" : ""}`}>
@@ -147,69 +128,24 @@ function SelectControl({ label, value, onChange, options, wide = false }) {
   );
 }
 
-function TextControl({ label, value, onChange, placeholder }) {
-  return (
-    <label className="control text-control">
-      <span>{label}</span>
-      <input
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-      />
-    </label>
-  );
-}
-
 function SourceMark({ source }) {
   return <span className={`source-mark ${source === "fabricmc" ? "fabric" : "agent"}`} />;
 }
 
-function GroupRow({ group, selected, expanded, onToggle, onSelect }) {
-  const isSingle = !group.interactionId;
-  if (isSingle) {
-    const record = group.records[0];
-    return (
-      <button
-        className={`event-row ${selected === record ? "selected" : ""}`}
-        onClick={() => onSelect(record)}
-      >
-        <time>{localTime(record.timestamp)}</time>
-        <span className="source-cell">
-          <SourceMark source={record.source} />
-          {record.source}
-        </span>
-        <span className="event-type">{record.event_type}</span>
-        <span className="summary">{summaryFor(record)}</span>
-      </button>
-    );
-  }
-
+function EventRow({ record, selected, onSelect }) {
   return (
-    <section className="event-group">
-      <button className="group-heading" onClick={onToggle}>
-        {expanded ? <CaretDown size={16} /> : <CaretRight size={16} />}
-        <span className="group-title">Interaction</span>
-        <code title={group.interactionId}>{shortId(group.interactionId)}</code>
-        <span className="group-meta">{group.records.length} events</span>
-        <span className="group-count">{group.records.length}</span>
-      </button>
-      {expanded &&
-        group.records.map((record) => (
-          <button
-            key={`${record.timestamp_ns}-${record.event_type}`}
-            className={`event-row ${selected === record ? "selected" : ""}`}
-            onClick={() => onSelect(record)}
-          >
-            <time>{localTime(record.timestamp)}</time>
-            <span className="source-cell">
-              <SourceMark source={record.source} />
-              {record.source}
-            </span>
-            <span className="event-type">{record.event_type}</span>
-            <span className="summary">{summaryFor(record)}</span>
-          </button>
-        ))}
-    </section>
+    <button
+      className={`event-row ${selected === record ? "selected" : ""}`}
+      onClick={() => onSelect(record)}
+    >
+      <time>{localTime(record.timestamp)}</time>
+      <span className="source-cell">
+        <SourceMark source={record.source} />
+        {record.source}
+      </span>
+      <span className="event-type">{record.event_type}</span>
+      <span className="summary">{summaryFor(record)}</span>
+    </button>
   );
 }
 
@@ -235,7 +171,7 @@ function Inspector({ record, tab, setTab, onClose }) {
       <aside className="inspector empty-inspector">
         <Funnel size={28} />
         <h2>Select an event</h2>
-        <p>Choose a row to inspect its correlation IDs and complete JSON payload.</p>
+        <p>Choose a row to inspect its session details and complete JSON payload.</p>
       </aside>
     );
   }
@@ -289,10 +225,6 @@ function Inspector({ record, tab, setTab, onClose }) {
               <dd><DetailValue value={record.agent_session_id} copyable /></dd>
             </div>
             <div>
-              <dt>Interaction ID</dt>
-              <dd><DetailValue value={record.interaction_id} copyable /></dd>
-            </div>
-            <div>
               <dt>Participant</dt>
               <dd><DetailValue value={record.participant_id} copyable /></dd>
             </div>
@@ -323,7 +255,6 @@ function Inspector({ record, tab, setTab, onClose }) {
 export function App() {
   const [records, setRecords] = useState([]);
   const [selected, setSelected] = useState(null);
-  const [expanded, setExpanded] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState(null);
@@ -334,9 +265,9 @@ export function App() {
   const [eventType, setEventType] = useState("");
   const [gameSession, setGameSession] = useState("");
   const [agentSession, setAgentSession] = useState("");
-  const [interactionId, setInteractionId] = useState("");
   const [participantId, setParticipantId] = useState("");
   const [search, setSearch] = useState("");
+  const [showEmptyResponses, setShowEmptyResponses] = useState(false);
   const [tab, setTab] = useState("overview");
   const abortRef = useRef(null);
 
@@ -387,12 +318,12 @@ export function App() {
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return records.filter((record) => {
+      if (!showEmptyResponses && isEmptyCommandResponse(record)) return false;
       if (source && record.source !== source) return false;
       if (eventType && record.event_type !== eventType) return false;
       if (gameSession && record.game_session_id !== gameSession) return false;
       if (agentSession && record.agent_session_id !== agentSession) return false;
       if (participantId && record.participant_id !== participantId) return false;
-      if (interactionId && !record.interaction_id?.includes(interactionId)) return false;
       return !needle || recordText(record).includes(needle);
     });
   }, [
@@ -402,11 +333,14 @@ export function App() {
     gameSession,
     agentSession,
     participantId,
-    interactionId,
     search,
+    showEmptyResponses,
   ]);
 
-  const groups = useMemo(() => groupRecords(filtered), [filtered]);
+  const hiddenEmptyCount = useMemo(
+    () => records.filter(isEmptyCommandResponse).length,
+    [records],
+  );
 
   useEffect(() => {
     if (!selected || !filtered.includes(selected)) {
@@ -414,19 +348,14 @@ export function App() {
     }
   }, [filtered, selected]);
 
-  useEffect(() => {
-    const interactionGroups = groups.filter((group) => group.interactionId);
-    setExpanded(new Set(interactionGroups.slice(0, 1).map((group) => group.key)));
-  }, [records]);
-
   const clearFilters = () => {
     setSource("");
     setEventType("");
     setGameSession("");
     setAgentSession("");
-    setInteractionId("");
     setParticipantId("");
     setSearch("");
+    setShowEmptyResponses(false);
   };
 
   const exportJsonl = () => {
@@ -482,8 +411,18 @@ export function App() {
         <SelectControl label="Event type" value={eventType} onChange={setEventType} options={options.eventTypes} />
         <SelectControl label="Game session" value={gameSession} onChange={setGameSession} options={options.gameSessions} wide />
         <SelectControl label="Agent session" value={agentSession} onChange={setAgentSession} options={options.agentSessions} wide />
-        <TextControl label="Interaction ID" value={interactionId} onChange={setInteractionId} placeholder="Contains…" />
         <SelectControl label="Participant" value={participantId} onChange={setParticipantId} options={options.participants} />
+        <label className="check-control">
+          <span>Empty responses</span>
+          <div>
+            <input
+              type="checkbox"
+              checked={showEmptyResponses}
+              onChange={(event) => setShowEmptyResponses(event.target.checked)}
+            />
+            <span>Show empty</span>
+          </div>
+        </label>
         <label className="search-control">
           <span>Search</span>
           <div><MagnifyingGlass size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search logs…" /></div>
@@ -505,30 +444,27 @@ export function App() {
             <span>Time</span><span>Source</span><span>Event type</span><span>Summary</span>
           </div>
           <div className="event-list">
-            {!loading && !groups.length && (
+            {!loading && !filtered.length && (
               <div className="empty-state">
                 <MagnifyingGlass size={30} />
                 <h2>No matching events</h2>
                 <p>Try widening the time range or clearing a filter.</p>
               </div>
             )}
-            {groups.map((group) => (
-              <GroupRow
-                key={group.key}
-                group={group}
+            {filtered.map((record) => (
+              <EventRow
+                key={`${record.timestamp_ns}-${record.event_type}-${record.source}`}
+                record={record}
                 selected={selected}
-                expanded={expanded.has(group.key)}
-                onToggle={() => setExpanded((current) => {
-                  const next = new Set(current);
-                  next.has(group.key) ? next.delete(group.key) : next.add(group.key);
-                  return next;
-                })}
                 onSelect={(record) => { setSelected(record); setTab("overview"); }}
               />
             ))}
           </div>
           <footer className="statusbar">
             <span>Showing {filtered.length.toLocaleString()} of {records.length.toLocaleString()} events</span>
+            {!showEmptyResponses && hiddenEmptyCount > 0 && (
+              <span>{hiddenEmptyCount.toLocaleString()} empty responses hidden</span>
+            )}
             <span>{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : "Not queried yet"}</span>
             <label>Limit <select value={limit} onChange={(event) => setLimit(event.target.value)}>
               {["250", "500", "1000", "2500", "5000"].map((value) => <option key={value}>{value}</option>)}

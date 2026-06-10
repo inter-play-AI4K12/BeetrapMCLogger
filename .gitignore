@@ -3,6 +3,7 @@
 __pycache__/
 *.py[cod]
 design-qa.md
+.npm-cache/
 
 viewer/.npm-cache/
 viewer/AGENTS.md
