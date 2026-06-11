@@ -188,7 +188,16 @@ select:focus-visible {
   min-height: 96px;
   padding: 13px 24px 16px;
   display: grid;
-  grid-template-columns: 145px 120px 150px minmax(150px, 1fr) minmax(150px, 1fr) 125px 125px minmax(180px, 1.25fr) auto;
+  grid-template-columns:
+    135px
+    105px
+    140px
+    minmax(135px, 1fr)
+    minmax(135px, 1fr)
+    115px
+    160px
+    minmax(170px, 1.25fr)
+    auto;
   align-items: end;
   gap: 10px;
   background: var(--surface);

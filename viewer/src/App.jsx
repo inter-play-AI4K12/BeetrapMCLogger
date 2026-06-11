@@ -47,12 +47,8 @@ function recordText(record) {
     .toLowerCase();
 }
 
-function isEmptyCommandResponse(record) {
-  return (
-    record.event_type === "agent_commands_generated" &&
-    Array.isArray(record.data?.commands) &&
-    record.data.commands.length === 0
-  );
+function isGameState(record) {
+  return record.event_type === "game_state";
 }
 
 function summaryFor(record) {
@@ -267,7 +263,7 @@ export function App() {
   const [agentSession, setAgentSession] = useState("");
   const [participantId, setParticipantId] = useState("");
   const [search, setSearch] = useState("");
-  const [showEmptyResponses, setShowEmptyResponses] = useState(false);
+  const [showGameState, setShowGameState] = useState(false);
   const [tab, setTab] = useState("overview");
   const abortRef = useRef(null);
 
@@ -318,7 +314,7 @@ export function App() {
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return records.filter((record) => {
-      if (!showEmptyResponses && isEmptyCommandResponse(record)) return false;
+      if (!showGameState && isGameState(record)) return false;
       if (source && record.source !== source) return false;
       if (eventType && record.event_type !== eventType) return false;
       if (gameSession && record.game_session_id !== gameSession) return false;
@@ -334,11 +330,11 @@ export function App() {
     agentSession,
     participantId,
     search,
-    showEmptyResponses,
+    showGameState,
   ]);
 
-  const hiddenEmptyCount = useMemo(
-    () => records.filter(isEmptyCommandResponse).length,
+  const hiddenGameStateCount = useMemo(
+    () => records.filter(isGameState).length,
     [records],
   );
 
@@ -355,7 +351,7 @@ export function App() {
     setAgentSession("");
     setParticipantId("");
     setSearch("");
-    setShowEmptyResponses(false);
+    setShowGameState(false);
   };
 
   const exportJsonl = () => {
@@ -413,14 +409,14 @@ export function App() {
         <SelectControl label="Agent session" value={agentSession} onChange={setAgentSession} options={options.agentSessions} wide />
         <SelectControl label="Participant" value={participantId} onChange={setParticipantId} options={options.participants} />
         <label className="check-control">
-          <span>Empty responses</span>
+          <span>Game state events</span>
           <div>
             <input
               type="checkbox"
-              checked={showEmptyResponses}
-              onChange={(event) => setShowEmptyResponses(event.target.checked)}
+              checked={showGameState}
+              onChange={(event) => setShowGameState(event.target.checked)}
             />
-            <span>Show empty</span>
+            <span>Show game state</span>
           </div>
         </label>
         <label className="search-control">
@@ -462,8 +458,8 @@ export function App() {
           </div>
           <footer className="statusbar">
             <span>Showing {filtered.length.toLocaleString()} of {records.length.toLocaleString()} events</span>
-            {!showEmptyResponses && hiddenEmptyCount > 0 && (
-              <span>{hiddenEmptyCount.toLocaleString()} empty responses hidden</span>
+            {!showGameState && hiddenGameStateCount > 0 && (
+              <span>{hiddenGameStateCount.toLocaleString()} game state events hidden</span>
             )}
             <span>{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString()}` : "Not queried yet"}</span>
             <label>Limit <select value={limit} onChange={(event) => setLimit(event.target.value)}>
